@@ -72,7 +72,7 @@ export const operationDocs = [
     "method": "DELETE",
     "path": "/v1/collections/{id}",
     "summary": "Delete collection",
-    "description": "Delete an existing collection.\n\nThis endpoint allows deletion of a collection identified by its\nUUID. The user must have appropriate permissions to delete the\ncollection. Deleting a collection removes all associations but does\nnot delete the engrams within it.",
+    "description": "Delete an existing collection.\n\nThis endpoint allows deletion of a collection identified by its\nUUID. The user must have appropriate permissions to delete the\ncollection. The collection is marked as deleting immediately and\ngraph/S3 cleanup continues asynchronously. Deleting a collection\nremoves all associations but does not delete the engrams within it.",
     "parameters": [
       {
         "name": "id",

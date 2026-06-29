@@ -72,7 +72,7 @@ export const operationDocs = [
     "method": "DELETE",
     "path": "/v1/collections/{id}",
     "summary": "Delete collection",
-    "description": "Delete an existing collection.\n\nThis endpoint allows deletion of a collection identified by its\nUUID. The user must have appropriate permissions to delete the\ncollection. Deleting a collection removes all associations but does\nnot delete the engrams within it.",
+    "description": "Delete an existing collection.\n\nThis endpoint allows deletion of a collection identified by its\nUUID. The user must have appropriate permissions to delete the\ncollection. The collection is marked as deleting immediately and\ngraph/S3 cleanup continues asynchronously. Deleting a collection\nremoves all associations but does not delete the engrams within it.",
     "parameters": [
       {
         "name": "id",
@@ -506,6 +506,12 @@ export const operationDocs = [
         "in": "path",
         "required": true,
         "description": "Engram ID"
+      },
+      {
+        "name": "collection_id",
+        "in": "query",
+        "required": true,
+        "description": "Collection context for the deletion."
       }
     ],
     "requestBody": null,
@@ -744,7 +750,7 @@ export const operationDocs = [
       {
         "name": "collection_id",
         "in": "query",
-        "required": false,
+        "required": true,
         "description": "Collection context for copy-on-write. If provided and engram is shared, creates a copy before modification."
       }
     ],
@@ -827,6 +833,30 @@ export const operationDocs = [
     "idempotent": false
   },
   {
+    "operationId": "workspaces.disableManagedEncryption",
+    "resource": "workspaces",
+    "action": "disableManagedEncryption",
+    "method": "POST",
+    "path": "/v1/workspaces/{workspace_id}/encryption/disable",
+    "summary": "Disable workspace managed encryption for new writes",
+    "description": "Stop encrypting new writes under the workspace key. The key stays\nenabled so existing objects remain readable; scheduling key deletion\nis a separate, gated operation.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedWorkspaceEncryptionResponse",
+      "unwrapsTo": "WorkspaceEncryptionResponse"
+    },
+    "pagination": "none",
+    "idempotent": false
+  },
+  {
     "operationId": "workspaces.disableStorageTarget",
     "resource": "workspaces",
     "action": "disableStorageTarget",
@@ -855,6 +885,54 @@ export const operationDocs = [
     },
     "pagination": "none",
     "idempotent": false
+  },
+  {
+    "operationId": "workspaces.enableManagedEncryption",
+    "resource": "workspaces",
+    "action": "enableManagedEncryption",
+    "method": "POST",
+    "path": "/v1/workspaces/{workspace_id}/encryption/enable",
+    "summary": "Enable workspace managed encryption",
+    "description": "Provision a dedicated Nebula-managed KMS key for the workspace and\nencrypt new graph-plane object writes under it. Forward-only:\nexisting objects are re-encrypted lazily as data is rewritten, not\nimmediately.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedWorkspaceEncryptionResponse",
+      "unwrapsTo": "WorkspaceEncryptionResponse"
+    },
+    "pagination": "none",
+    "idempotent": false
+  },
+  {
+    "operationId": "workspaces.getManagedEncryption",
+    "resource": "workspaces",
+    "action": "getManagedEncryption",
+    "method": "GET",
+    "path": "/v1/workspaces/{workspace_id}/encryption",
+    "summary": "Get workspace managed encryption status",
+    "description": "Current managed-encryption status for the workspace.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedWorkspaceEncryptionResponse",
+      "unwrapsTo": "WorkspaceEncryptionResponse"
+    },
+    "pagination": "none",
+    "idempotent": true
   },
   {
     "operationId": "workspaces.listStorageTargets",

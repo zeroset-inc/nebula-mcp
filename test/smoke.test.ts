@@ -15,8 +15,8 @@ async function connectInMemory(server: McpServer): Promise<Client> {
 
 describe("generated Nebula MCP server", () => {
   test("operation docs include public SDK operations", () => {
-    const matches = searchOperationDocs(operationDocs, "memories search", 5);
-    expect(matches.some((doc) => doc.operationId === "memories.search")).toBe(true);
+    const matches = searchOperationDocs(operationDocs, "memory search", 5);
+    expect(matches.some((doc) => doc.operationId === "memory.search")).toBe(true);
   });
 
   test("lists and calls MCP tools over the protocol", async () => {

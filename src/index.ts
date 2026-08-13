@@ -1,14 +1,32 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
+import {
+  createServer as createHttpServer,
+  type IncomingHttpHeaders,
+  type ServerResponse,
+} from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { pathToFileURL } from "node:url";
 import { Worker, type WorkerOptions } from "node:worker_threads";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import * as z from "zod/v4";
+import {
+  hostHeaderValidation,
+  originValidation,
+  toNodeHandler,
+} from "@modelcontextprotocol/node";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { operationDocs, type OperationDoc } from "./docs.js";
+import {
+  executeToolContract,
+  searchDocsToolContract,
+} from "./tool-contracts.js";
+
+export { hostedMcpToolContract } from "./hosted-tools.js";
+export type {
+  HostedMcpTool,
+  HostedMcpToolContract,
+  HostedMcpToolName,
+} from "./hosted-tools.js";
 
 type JsonRecord = Record<string, unknown>;
 type ExecuteIsolation = "worker" | "in-process";
@@ -32,6 +50,8 @@ export interface HttpRunOptions extends NebulaMcpServerOptions {
   host?: string;
   port?: number;
   path?: string;
+  allowedHostnames?: string[];
+  allowedOriginHostnames?: string[];
 }
 
 export interface ExecuteResult {
@@ -42,7 +62,6 @@ export interface ExecuteResult {
 const DEFAULT_HTTP_HOST = "127.0.0.1";
 const DEFAULT_HTTP_PORT = 3000;
 const DEFAULT_HTTP_PATH = "/mcp";
-const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RESULT_BYTES = 1_000_000;
 const DEFAULT_TEXT_PREVIEW_BYTES = 8_000;
 const executionClientStorage = new AsyncLocalStorage<unknown>();
@@ -62,19 +81,8 @@ export function createNebulaMcpServer(options: NebulaMcpServerOptions = {}): Mcp
   );
 
   server.registerTool(
-    "search_docs",
-    {
-      title: "Search Nebula SDK Docs",
-      description: "Search generated Nebula API operation docs by method name, endpoint, summary, and schema names.",
-      inputSchema: {
-        query: z.string().min(1).describe("Search query, for example 'create memory' or 'collections list'."),
-        limit: z.number().int().min(1).max(25).optional().default(10),
-      },
-      annotations: {
-        readOnlyHint: true,
-        openWorldHint: false,
-      },
-    },
+    searchDocsToolContract.name,
+    searchDocsToolContract.config,
     async ({ query, limit }) => {
       const matches = searchOperationDocs(docs, query, limit);
       return {
@@ -93,16 +101,8 @@ export function createNebulaMcpServer(options: NebulaMcpServerOptions = {}): Mcp
   );
 
   server.registerTool(
-    "execute",
-    {
-      title: "Execute Nebula SDK Code",
-      description:
-        "Run trusted JavaScript code with full Node.js access against an authenticated Nebula SDK client. The code runs in an async function with client, env, console, getClient, and signal in scope. Worker mode enforces timeout termination, but is not a security sandbox.",
-      inputSchema: {
-        code: z.string().min(1).describe("JavaScript code. Return a value explicitly, or use await with the provided client."),
-        timeout_ms: z.number().int().min(1).max(120_000).optional().default(DEFAULT_TIMEOUT_MS),
-      },
-    },
+    executeToolContract.name,
+    executeToolContract.config,
     async ({ code, timeout_ms }) => {
       const started = Date.now();
       const result = await runExecuteCode(code, options, timeout_ms);
@@ -170,9 +170,7 @@ function formatDocMatches(matches: readonly OperationDoc[]): string {
 }
 
 export async function runStdio(options: NebulaMcpServerOptions = {}): Promise<void> {
-  const server = createNebulaMcpServer(options);
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  serveStdio(() => createNebulaMcpServer(options));
 }
 
 export async function runHttp(options: HttpRunOptions = {}): Promise<{
@@ -182,46 +180,51 @@ export async function runHttp(options: HttpRunOptions = {}): Promise<{
   const host = options.host ?? DEFAULT_HTTP_HOST;
   const port = options.port ?? DEFAULT_HTTP_PORT;
   const path = options.path ?? DEFAULT_HTTP_PATH;
-
-  const httpServer = createHttpServer(async (req, res) => {
-    if (!req.url || new URL(req.url, `http://${host}:${port}`).pathname !== path) {
-      writeJsonRpcError(res, 404, "Not found");
-      return;
+  const defaultAllowedHostnames = isLoopbackHost(host)
+    ? ["localhost", "127.0.0.1", "[::1]"]
+    : [host];
+  const validateHost = hostHeaderValidation(
+    options.allowedHostnames ?? defaultAllowedHostnames
+  );
+  const validateOrigin = originValidation(
+    options.allowedOriginHostnames
+      ?? options.allowedHostnames
+      ?? defaultAllowedHostnames
+  );
+  const handler = createMcpHandler(({ requestInfo }) => {
+    if (!requestInfo) {
+      throw new Error("HTTP request context is required");
     }
-    if (req.method !== "POST") {
-      writeJsonRpcError(res, 405, "Method not allowed");
-      return;
-    }
-
-    const auth = authFromRequest(req);
+    const auth = authFromHeaders(requestInfo.headers);
     if (!auth) {
-      writeJsonRpcError(res, 401, "Missing Authorization bearer token");
-      return;
+      throw new Error("Missing Authorization bearer token");
     }
 
     const clientFactory = options.clientFactory;
-    const server = createNebulaMcpServer({
+    return createNebulaMcpServer({
       ...options,
       client: undefined,
       apiKey: auth.apiKey,
       clientFactory: clientFactory ? () => clientFactory(auth) : undefined,
     });
-    const transport = new StreamableHTTPServerTransport({
-      // HTTP requests are stateless so each request is scoped to its Bearer credential.
-      sessionIdGenerator: undefined,
-    });
+  });
+  const nodeHandler = toNodeHandler(handler);
 
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res);
-    } catch (error) {
-      if (!res.headersSent) {
-        writeJsonRpcError(res, 500, error instanceof Error ? error.message : "Internal server error");
-      }
-    } finally {
-      await transport.close();
-      await server.close();
+  const httpServer = createHttpServer((req, res) => {
+    if (!req.url || new URL(req.url, `http://${host}:${port}`).pathname !== path) {
+      writeJsonRpcError(res, 404, "Not found");
+      return;
     }
+    if (!validateHost(req, res) || !validateOrigin(req, res)) {
+      return;
+    }
+
+    if (!authFromHeaders(req.headers)) {
+      writeJsonRpcError(res, 401, "Missing Authorization bearer token");
+      return;
+    }
+
+    void nodeHandler(req, res);
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -237,10 +240,13 @@ export async function runHttp(options: HttpRunOptions = {}): Promise<{
   const actualPort = address.port;
 
   return {
-    close: () =>
-      new Promise((resolve, reject) => {
+    close: async () => {
+      const serverClosed = new Promise<void>((resolve, reject) => {
         httpServer.close((error) => (error ? reject(error) : resolve()));
-      }),
+      });
+      await handler.close();
+      await serverClosed;
+    },
     url: `http://${actualHost}:${actualPort}${path}`,
   };
 }
@@ -582,12 +588,22 @@ function truncateUtf8(text: string, maxBytes: number): { text: string; truncated
   };
 }
 
-function authFromRequest(req: IncomingMessage): AuthContext | null {
-  const authorization = firstHeader(req.headers.authorization);
+function authFromHeaders(headers: Headers | IncomingHttpHeaders): AuthContext | null {
+  const rawAuthorization = headers instanceof Headers
+    ? headers.get("authorization") ?? undefined
+    : headers.authorization;
+  const authorization = firstHeader(rawAuthorization);
   const match = authorization?.match(/^Bearer\s+(.+)$/i);
   const apiKey = match?.[1]?.trim();
   if (apiKey) return { apiKey };
   return null;
+}
+
+function isLoopbackHost(host: string): boolean {
+  return host === "localhost"
+    || host === "127.0.0.1"
+    || host === "::1"
+    || host === "[::1]";
 }
 
 function firstHeader(value: string | string[] | undefined): string | undefined {

@@ -1,10 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createNebulaMcpServer, runHttp, searchOperationDocs } from "../src/index.ts";
+import {
+  Client,
+  InMemoryTransport,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
+import {
+  createNebulaMcpServer,
+  hostedMcpToolContract,
+  runHttp,
+  searchOperationDocs,
+} from "../src/index.ts";
 import { operationDocs } from "../src/docs.ts";
+import {
+  executeToolContract,
+  searchDocsToolContract,
+} from "../src/tool-contracts.ts";
 
 async function connectInMemory(server: McpServer): Promise<Client> {
   const client = new Client({ name: "nebula-mcp-test-client", version: "0.0.0" });
@@ -14,9 +25,17 @@ async function connectInMemory(server: McpServer): Promise<Client> {
 }
 
 describe("generated Nebula MCP server", () => {
+  test("embeds the hosted tool contract generated from the server", () => {
+    expect(hostedMcpToolContract.profile).toBe("hosted-memory");
+    expect(hostedMcpToolContract.tools.map((tool) => tool.name)).toEqual([
+      "add_memory",
+      "search_memories",
+    ]);
+  });
+
   test("operation docs include public SDK operations", () => {
-    const matches = searchOperationDocs(operationDocs, "memories search", 5);
-    expect(matches.some((doc) => doc.operationId === "memories.search")).toBe(true);
+    const matches = searchOperationDocs(operationDocs, "memory search", 5);
+    expect(matches.some((doc) => doc.operationId === "memory.search")).toBe(true);
   });
 
   test("lists and calls MCP tools over the protocol", async () => {
@@ -33,11 +52,116 @@ describe("generated Nebula MCP server", () => {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name).sort()).toEqual(["execute", "search_docs"]);
 
+      const searchDocs = tools.tools.find(
+        (tool) => tool.name === searchDocsToolContract.name
+      );
+      expect(searchDocs).toMatchObject({
+        name: searchDocsToolContract.name,
+        title: searchDocsToolContract.config.title,
+        description: searchDocsToolContract.config.description,
+        annotations: searchDocsToolContract.config.annotations,
+        inputSchema: {
+          type: "object",
+          properties: {
+            query: {
+              type: "string",
+              minLength: 1,
+              description:
+                "Search query, for example 'create memory' or 'collections list'.",
+            },
+            limit: {
+              default: 10,
+              type: "integer",
+              minimum: 1,
+              maximum: 25,
+            },
+          },
+          required: ["query"],
+        },
+        outputSchema: {
+          type: "object",
+          properties: {
+            count: {
+              type: "integer",
+              minimum: 0,
+            },
+            results: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  operationId: { type: "string" },
+                  parameters: { type: "array" },
+                  requestBody: { anyOf: expect.any(Array) },
+                  response: { anyOf: expect.any(Array) },
+                },
+              },
+            },
+          },
+          required: ["count", "results"],
+        },
+      });
+
+      const execute = tools.tools.find(
+        (tool) => tool.name === executeToolContract.name
+      );
+      expect(execute).toMatchObject({
+        name: executeToolContract.name,
+        title: executeToolContract.config.title,
+        description: executeToolContract.config.description,
+        annotations: executeToolContract.config.annotations,
+        inputSchema: {
+          type: "object",
+          properties: {
+            code: {
+              type: "string",
+              minLength: 1,
+              description:
+                "JavaScript code. Return a value explicitly, or use await with the provided client.",
+            },
+            timeout_ms: {
+              default: 30_000,
+              type: "integer",
+              minimum: 1,
+              maximum: 120_000,
+            },
+          },
+          required: ["code"],
+        },
+        outputSchema: {
+          type: "object",
+          properties: {
+            result: { $ref: "#/$defs/__schema0" },
+            elapsed_ms: {
+              type: "integer",
+              minimum: 0,
+            },
+          },
+          required: ["result", "elapsed_ms"],
+          $defs: {
+            __schema0: {
+              anyOf: expect.any(Array),
+            },
+          },
+        },
+      });
+
       const docs = await client.callTool({
         name: "search_docs",
         arguments: { query: "collections list", limit: 3 },
       });
       expect(JSON.stringify(docs.structuredContent)).toContain("collections.list");
+
+      const ingestionDocs = await client.callTool({
+        name: "search_docs",
+        arguments: { query: "ingestion operation cancel", limit: 3 },
+      });
+      expect(JSON.stringify(ingestionDocs.structuredContent)).toContain(
+        '"name":"collection_id","in":"routing","required":true',
+      );
+      expect(JSON.stringify(ingestionDocs.content)).toContain(
+        "collection_id:routing",
+      );
 
       const executed = await client.callTool({
         name: "execute",
@@ -88,7 +212,10 @@ describe("generated Nebula MCP server", () => {
         },
       }),
     });
-    const client = new Client({ name: "nebula-mcp-http-test-client", version: "0.0.0" });
+    const client = new Client(
+      { name: "nebula-mcp-http-test-client", version: "0.0.0" },
+      { versionNegotiation: { mode: "auto" } }
+    );
 
     try {
       const unauthenticated = await fetch(http.url, { method: "POST", body: "{}" });
@@ -104,6 +231,16 @@ describe("generated Nebula MCP server", () => {
       });
       expect(nonBearer.status).toBe(401);
 
+      const untrustedOrigin = await fetch(http.url, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer test-token",
+          Origin: "https://attacker.example",
+        },
+        body: "{}",
+      });
+      expect(untrustedOrigin.status).toBe(403);
+
       await client.connect(new StreamableHTTPClientTransport(new URL(http.url), {
         requestInit: {
           headers: {
@@ -111,6 +248,7 @@ describe("generated Nebula MCP server", () => {
           },
         },
       }));
+      expect(client.getProtocolEra()).toBe("modern");
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name).sort()).toEqual(["execute", "search_docs"]);
 
@@ -121,6 +259,40 @@ describe("generated Nebula MCP server", () => {
         },
       });
       expect((executed.structuredContent as { result?: unknown } | undefined)?.result).toEqual({ status: "ok" });
+
+      const legacyClient = new Client(
+        { name: "nebula-mcp-legacy-test-client", version: "0.0.0" },
+        { versionNegotiation: { mode: "legacy" } }
+      );
+      try {
+        await legacyClient.connect(new StreamableHTTPClientTransport(new URL(http.url), {
+          requestInit: {
+            headers: {
+              Authorization: "Bearer test-token",
+            },
+          },
+        }));
+        expect(legacyClient.getProtocolEra()).toBe("legacy");
+        expect((await legacyClient.listTools()).tools.map((tool) => tool.name).sort()).toEqual([
+          "execute",
+          "search_docs",
+        ]);
+      } finally {
+        await legacyClient.close();
+      }
+
+      const get = await fetch(http.url, {
+        headers: { Authorization: "Bearer test-token" },
+      });
+      expect(get.status).toBe(405);
+      expect(get.headers.get("mcp-session-id")).toBeNull();
+
+      const deleteRequest = await fetch(http.url, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer test-token" },
+      });
+      expect(deleteRequest.status).toBe(405);
+      expect(deleteRequest.headers.get("mcp-session-id")).toBeNull();
     } finally {
       await client.close();
       await http.close();

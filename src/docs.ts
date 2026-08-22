@@ -24,7 +24,14 @@ export interface OperationDoc {
     unwrapsTo: string | null;
   } | null;
   pagination: string;
-  idempotent: boolean;
+  retryable: boolean;
+  httpSemanticallyIdempotent: boolean;
+  mutationReplayIdentity: {
+    source: string;
+    name: string;
+    generated?: string;
+  } | null;
+  generatedBodyFields: Array<{ path: string[]; kind: string }>;
 }
 
 export const operationDocs = [
@@ -34,8 +41,8 @@ export const operationDocs = [
     "action": "health",
     "method": "GET",
     "path": "/v1/health",
-    "summary": "Health probe",
-    "description": "Lightweight liveness probe. Returns a 200 with a fixed message when the API process is up. Does not verify downstream dependencies (database, storage, workers) — use the internal status endpoints for those.",
+    "summary": "Readiness probe",
+    "description": "Returns 200 only after required bootstrap collections, the database pool, and graph storage are ready to serve requests. Use `/v1/liveness` for a process-only probe.",
     "parameters": [],
     "requestBody": null,
     "response": {
@@ -43,7 +50,57 @@ export const operationDocs = [
       "unwrapsTo": "GenericMessageResponse"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "collections.copy",
+    "resource": "collections",
+    "action": "copy",
+    "method": "POST",
+    "path": "/v1/workspaces/{workspace_id}/collections/{source_collection_id}/copy",
+    "summary": "Copy collection",
+    "description": "Copy an existing collection.\n\nStarts a durable copy of the collection, including all engrams, chunks,\nand knowledge graph data (entities, relationships, facts). The response\nimmediately reports whether provisioning is still processing, succeeded,\nor failed. Retry with the same collection_id to recover the same result.\n\nYou need at least READ_CONTENT access to the source collection to copy it.\nFor team workspace collections, you must be a workspace owner or admin.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": "Workspace that will own the copied collection"
+      },
+      {
+        "name": "source_collection_id",
+        "in": "path",
+        "required": true,
+        "description": "The unique identifier of the collection to copy"
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "schema": "CopyCollectionRequest"
+    },
+    "response": {
+      "schema": "WrappedCollectionMutationResult",
+      "unwrapsTo": "CollectionMutationResult"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "body",
+      "name": "collection_id",
+      "generated": "uuid"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "collection_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
   },
   {
     "operationId": "collections.create",
@@ -59,11 +116,25 @@ export const operationDocs = [
       "schema": "CreateCollectionRequest"
     },
     "response": {
-      "schema": "WrappedCollectionResponse",
-      "unwrapsTo": "CollectionResponse"
+      "schema": "WrappedCollectionMutationResult",
+      "unwrapsTo": "CollectionMutationResult"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "body",
+      "name": "collection_id",
+      "generated": "uuid"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "collection_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
   },
   {
     "operationId": "collections.delete",
@@ -72,7 +143,7 @@ export const operationDocs = [
     "method": "DELETE",
     "path": "/v1/collections/{id}",
     "summary": "Delete collection",
-    "description": "Delete an existing collection.\n\nThis endpoint allows deletion of a collection identified by its\nUUID. The user must have appropriate permissions to delete the\ncollection. Deleting a collection removes all associations but does\nnot delete the engrams within it.",
+    "description": "Delete an existing collection.\n\nThis endpoint allows deletion of a collection identified by its\nUUID. The user must have appropriate permissions to delete the\ncollection. The collection is marked as deleting immediately and\ndata removal continues asynchronously. Memories shared with other\ncollections remain available there; memories exclusive to this\ncollection are removed.",
     "parameters": [
       {
         "name": "id",
@@ -83,11 +154,17 @@ export const operationDocs = [
     ],
     "requestBody": null,
     "response": {
-      "schema": "WrappedGenericBooleanResponse",
-      "unwrapsTo": "GenericBooleanResponse"
+      "schema": "WrappedCollectionMutationResult",
+      "unwrapsTo": "CollectionMutationResult"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "resource_path"
+    },
+    "generatedBodyFields": []
   },
   {
     "operationId": "collections.list",
@@ -141,7 +218,10 @@ export const operationDocs = [
       "unwrapsTo": null
     },
     "pagination": "cursor",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "collections.retrieve",
@@ -165,7 +245,10 @@ export const operationDocs = [
       "unwrapsTo": "CollectionResponse"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "collections.retrieveByName",
@@ -195,7 +278,10 @@ export const operationDocs = [
       "unwrapsTo": "CollectionResponse"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "collections.update",
@@ -222,7 +308,43 @@ export const operationDocs = [
       "unwrapsTo": "CollectionResponse"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "connectors.approveWithdrawalPlan",
+    "resource": "connectors",
+    "action": "approveWithdrawalPlan",
+    "method": "POST",
+    "path": "/v1/connectors/{connection_id}/withdrawal-plan/{candidate_digest}/approve",
+    "summary": "Approve a mass-withdrawal plan",
+    "description": "Approve exactly the reviewed candidate set and schedule a new sync. Any change to that set requires a new approval.",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "candidate_digest",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedConnectorSyncResponse",
+      "unwrapsTo": "ConnectorSyncResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "connectors.connect",
@@ -249,7 +371,10 @@ export const operationDocs = [
       "unwrapsTo": "ConnectorConnectResponse"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "connectors.disconnect",
@@ -279,7 +404,64 @@ export const operationDocs = [
       "unwrapsTo": "ConnectorDisconnectResponse"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": false,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "connectors.disconnectHostedM365Tenant",
+    "resource": "connectors",
+    "action": "disconnectHostedM365Tenant",
+    "method": "DELETE",
+    "path": "/v1/connectors/m365/admin-consent",
+    "summary": "Disconnect a hosted Microsoft Entra tenant",
+    "description": "Disconnect the workspace from its hosted Microsoft 365 tenant, invalidate outstanding consent links, and require affected connections to reconnect. This removes only Nebula's local grant; it does not revoke tenant-wide admin consent in Microsoft Entra, which an Entra administrator must remove separately.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedHostedM365TenantDisconnectResponse",
+      "unwrapsTo": "HostedM365TenantDisconnectResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "connectors.getHostedM365AdminConsent",
+    "resource": "connectors",
+    "action": "getHostedM365AdminConsent",
+    "method": "GET",
+    "path": "/v1/connectors/m365/admin-consent",
+    "summary": "Get hosted Microsoft Entra consent status",
+    "description": "Return the hosted Microsoft 365 tenant consent state for a workspace without exposing credentials.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedHostedM365ConsentStatusResponse",
+      "unwrapsTo": "HostedM365ConsentStatusResponse"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "connectors.list",
@@ -303,7 +485,37 @@ export const operationDocs = [
       "unwrapsTo": "inline"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "connectors.listOAuthApps",
+    "resource": "connectors",
+    "action": "listOAuthApps",
+    "method": "GET",
+    "path": "/v1/connectors/oauth-apps",
+    "summary": "List workspace connector OAuth app registrations",
+    "description": "Return the workspace-level OAuth app registrations used by Google and Microsoft 365 connectors for the requested collection's workspace. Client secrets are never returned.",
+    "parameters": [
+      {
+        "name": "collection_id",
+        "in": "query",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedListOfConnectorOAuthAppResponse",
+      "unwrapsTo": "inline"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "connectors.listProviders",
@@ -320,7 +532,43 @@ export const operationDocs = [
       "unwrapsTo": "inline"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "connectors.requeueWithdrawal",
+    "resource": "connectors",
+    "action": "requeueWithdrawal",
+    "method": "POST",
+    "path": "/v1/connectors/{connection_id}/withdrawals/{engram_id}/requeue",
+    "summary": "Retry a failed source withdrawal",
+    "description": "Reset a terminally failed deletion handoff and schedule a new bounded deletion attempt.",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "engram_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedConnectorSyncResponse",
+      "unwrapsTo": "ConnectorSyncResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "connectors.retrieve",
@@ -344,7 +592,60 @@ export const operationDocs = [
       "unwrapsTo": "ConnectorConnectionResponse"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "connectors.retrieveWithdrawalPlan",
+    "resource": "connectors",
+    "action": "retrieveWithdrawalPlan",
+    "method": "GET",
+    "path": "/v1/connectors/{connection_id}/withdrawal-plan",
+    "summary": "Get a pending mass-withdrawal plan",
+    "description": "Return the operator-review plan created when a sync would remove more source items than the connection's automatic safety allowance.",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedConnectorWithdrawalPlanResponseOrNoneType",
+      "unwrapsTo": "inline"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "connectors.startHostedM365AdminConsent",
+    "resource": "connectors",
+    "action": "startHostedM365AdminConsent",
+    "method": "POST",
+    "path": "/v1/connectors/m365/admin-consent",
+    "summary": "Start hosted Microsoft Entra admin consent",
+    "description": "Create a one-time Entra administrator consent URL for a hosted Microsoft 365 tenant bound to this workspace.",
+    "parameters": [],
+    "requestBody": {
+      "required": true,
+      "schema": "HostedM365ConsentStartRequest"
+    },
+    "response": {
+      "schema": "WrappedHostedM365ConsentStartResponse",
+      "unwrapsTo": "HostedM365ConsentStartResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "connectors.sync",
@@ -368,11 +669,459 @@ export const operationDocs = [
       "unwrapsTo": "ConnectorSyncResponse"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.append",
-    "resource": "memories",
+    "operationId": "connectors.updateConfig",
+    "resource": "connectors",
+    "action": "updateConfig",
+    "method": "PATCH",
+    "path": "/v1/connectors/{connection_id}/config",
+    "summary": "Update connector config and perform a full resync",
+    "description": "Replace a connection's provider scope and start a full resync.",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "schema": "UpdateConfigRequest"
+    },
+    "response": {
+      "schema": "WrappedConnectorConfigUpdateResponse",
+      "unwrapsTo": "ConnectorConfigUpdateResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "connectors.updateOAuthApp",
+    "resource": "connectors",
+    "action": "updateOAuthApp",
+    "method": "PATCH",
+    "path": "/v1/connectors/oauth-apps/{provider_family}",
+    "summary": "Update a workspace connector OAuth app",
+    "description": "Update non-secret workspace OAuth app settings for a collection's workspace. Google apps can provide Pub/Sub settings to enable Gmail real-time sync. Client secrets are never returned.",
+    "parameters": [
+      {
+        "name": "provider_family",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "schema": "ConnectorOAuthAppUpdateRequest"
+    },
+    "response": {
+      "schema": "WrappedConnectorOAuthAppResponse",
+      "unwrapsTo": "ConnectorOAuthAppResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "enterprise.provisionAccount",
+    "resource": "enterprise",
+    "action": "provisionAccount",
+    "method": "POST",
+    "path": "/v1/admin/enterprise-provisioning",
+    "summary": "Provision an enterprise account",
+    "description": "Create a user, named collection, and API key as one operation.",
+    "parameters": [],
+    "requestBody": {
+      "required": true,
+      "schema": "EnterpriseProvisioningRequest"
+    },
+    "response": {
+      "schema": "WrappedEnterpriseProvisioningResult",
+      "unwrapsTo": "EnterpriseProvisioningResult"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "body",
+      "name": "request_id",
+      "generated": "uuid"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "request_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
+  },
+  {
+    "operationId": "ingestionOperation.cancel",
+    "resource": "ingestionOperation",
+    "action": "cancel",
+    "method": "POST",
+    "path": "/v1/ingestion-operations/{operation_id}/cancel",
+    "summary": "Cancel an ingestion operation",
+    "description": "Cancel unfinished items and fence their active generations.",
+    "parameters": [
+      {
+        "name": "operation_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "collection_id",
+        "in": "routing",
+        "required": true,
+        "description": "Collection ID used only to route this request to its owner region."
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedIngestionOperationStatus",
+      "unwrapsTo": "IngestionOperationStatus"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "operation_id"
+    },
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "ingestionOperation.create",
+    "resource": "ingestionOperation",
+    "action": "create",
+    "method": "POST",
+    "path": "/v1/ingestion-operations",
+    "summary": "Create an ingestion operation",
+    "description": "Create an open ingestion operation for one collection.",
+    "parameters": [],
+    "requestBody": {
+      "required": true,
+      "schema": "CreateIngestionOperationRequest"
+    },
+    "response": {
+      "schema": "WrappedIngestionOperationStatus",
+      "unwrapsTo": "IngestionOperationStatus"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "body",
+      "name": "operation_id",
+      "generated": "uuid"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "operation_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
+  },
+  {
+    "operationId": "ingestionOperation.get",
+    "resource": "ingestionOperation",
+    "action": "get",
+    "method": "GET",
+    "path": "/v1/ingestion-operations/{operation_id}",
+    "summary": "Get an ingestion operation",
+    "description": "Get per-item ingestion, search, and processing readiness.",
+    "parameters": [
+      {
+        "name": "operation_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "collection_id",
+        "in": "routing",
+        "required": true,
+        "description": "Collection ID used only to route this request to its owner region."
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedIngestionOperationStatus",
+      "unwrapsTo": "IngestionOperationStatus"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "ingestionOperation.getMany",
+    "resource": "ingestionOperation",
+    "action": "getMany",
+    "method": "POST",
+    "path": "/v1/ingestion-operations/status",
+    "summary": "Get batched ingestion operation status",
+    "description": "Get ordered status views for multiple ingestion operations.",
+    "parameters": [],
+    "requestBody": {
+      "required": true,
+      "schema": "BatchedOperationStatusRequest"
+    },
+    "response": {
+      "schema": "WrappedBatchedOperationStatusResponse",
+      "unwrapsTo": "BatchedOperationStatusResponse"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "resource_set"
+    },
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "ingestionOperation.putItem",
+    "resource": "ingestionOperation",
+    "action": "putItem",
+    "method": "PUT",
+    "path": "/v1/ingestion-operations/{operation_id}/items",
+    "summary": "Add or replay an ingestion operation item",
+    "description": "Add or replay one memory under a stable client item key.",
+    "parameters": [
+      {
+        "name": "operation_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "collection_id",
+        "in": "routing",
+        "required": true,
+        "description": "Collection ID used only to route this request to its owner region."
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "schema": "IngestionOperationItemInput"
+    },
+    "response": {
+      "schema": "WrappedIngestionOperationStatus",
+      "unwrapsTo": "IngestionOperationStatus"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": {
+      "source": "body",
+      "name": "item_key"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "memory",
+          "memory_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
+  },
+  {
+    "operationId": "ingestionOperation.seal",
+    "resource": "ingestionOperation",
+    "action": "seal",
+    "method": "POST",
+    "path": "/v1/ingestion-operations/{operation_id}/seal",
+    "summary": "Seal an ingestion operation",
+    "description": "Seal an operation so its item set cannot change.",
+    "parameters": [
+      {
+        "name": "operation_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "collection_id",
+        "in": "routing",
+        "required": true,
+        "description": "Collection ID used only to route this request to its owner region."
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedIngestionOperationStatus",
+      "unwrapsTo": "IngestionOperationStatus"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "operation_id"
+    },
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "ingestionOperation.searchBarrier",
+    "resource": "ingestionOperation",
+    "action": "searchBarrier",
+    "method": "POST",
+    "path": "/v1/ingestion-operations/search-barrier",
+    "summary": "Wait for ingestion operation search visibility",
+    "description": "Wait until successful items are visible to memory search.",
+    "parameters": [],
+    "requestBody": {
+      "required": true,
+      "schema": "SearchBarrierRequest"
+    },
+    "response": {
+      "schema": "WrappedSearchBarrierResponse",
+      "unwrapsTo": "SearchBarrierResponse"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "resource_set"
+    },
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "marketplace.fork",
+    "resource": "marketplace",
+    "action": "fork",
+    "method": "POST",
+    "path": "/v1/workspaces/{workspace_id}/marketplace/collections/{source_collection_id}/fork",
+    "summary": "Fork a public collection into your personal workspace",
+    "description": "Fork a public collection into your personal workspace.\n\nThe destination must be the caller's personal workspace;\nmarketplace forks never land in team workspaces.\n\nThe response reports whether the durable copy is still processing,\nsucceeded, or failed. Retry with the same collection_id to recover\nthe same result.\n\nAuthentication is required. The forked collection counts toward your plan limits.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": "The caller's personal workspace that will own the fork"
+      },
+      {
+        "name": "source_collection_id",
+        "in": "path",
+        "required": true,
+        "description": "The ID of the collection to fork"
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "schema": "ForkMarketplaceCollectionRequest"
+    },
+    "response": {
+      "schema": "WrappedCollectionMutationResult",
+      "unwrapsTo": "CollectionMutationResult"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "body",
+      "name": "collection_id",
+      "generated": "uuid"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "collection_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
+  },
+  {
+    "operationId": "marketplace.getCollection",
+    "resource": "marketplace",
+    "action": "getCollection",
+    "method": "GET",
+    "path": "/v1/marketplace/collections/{collection_id}",
+    "summary": "Get details of a public collection",
+    "description": "Get details of a public collection from the marketplace.\nReturns collection metadata including pricing, preview limits, etc.",
+    "parameters": [
+      {
+        "name": "collection_id",
+        "in": "path",
+        "required": true,
+        "description": "The ID of the collection to retrieve"
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedCollectionResponse",
+      "unwrapsTo": "CollectionResponse"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "marketplace.listCollections",
+    "resource": "marketplace",
+    "action": "listCollections",
+    "method": "GET",
+    "path": "/v1/marketplace/collections",
+    "summary": "Browse public marketplace collections",
+    "description": "Browse publicly available collections in the marketplace.\nThese collections have 'public_preview' or 'marketplace' access tier.\n\nNo authentication required, but authenticated users may see more details.",
+    "parameters": [
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "description": "Opaque pagination cursor. Pass the ``next_cursor`` from a previous response to fetch the next page."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "The maximum number of collections to return"
+      },
+      {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "description": "Search query to filter collections by name or description"
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "PaginatedCollectionResponse",
+      "unwrapsTo": null
+    },
+    "pagination": "cursor",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "memory.append",
+    "resource": "memory",
     "action": "append",
     "method": "POST",
     "path": "/v1/memories/{id}/append",
@@ -395,11 +1144,21 @@ export const operationDocs = [
       "unwrapsTo": "inline"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": [
+      {
+        "path": [
+          "operation_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
   },
   {
-    "operationId": "memories.completeUpload",
-    "resource": "memories",
+    "operationId": "memory.completeUpload",
+    "resource": "memory",
     "action": "completeUpload",
     "method": "POST",
     "path": "/v1/memories/upload/{upload_session_id}/complete",
@@ -422,31 +1181,14 @@ export const operationDocs = [
       "unwrapsTo": "CompleteMultipartUploadResponse"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.create",
-    "resource": "memories",
-    "action": "create",
-    "method": "POST",
-    "path": "/v1/memories",
-    "summary": "Create a new memory (conversation or document)",
-    "description": "Create a new memory (conversation or document) using clean JSON body.\n\n- Use `collection_id` (UUID)\n- `kind` is optional and inferred from payload shape:\n  - If `messages` present -> conversation\n  - Otherwise -> document\n- For conversations: provide `messages` array\n- For documents: provide `raw_text` or `chunks`\n- Use `snapshot` for device-memory mode (mutually exclusive with collection_id)",
-    "parameters": [],
-    "requestBody": {
-      "required": true,
-      "schema": "CreateMemoryRequest"
-    },
-    "response": {
-      "schema": "MemoryCreateResponse",
-      "unwrapsTo": "inline"
-    },
-    "pagination": "none",
-    "idempotent": false
-  },
-  {
-    "operationId": "memories.createUpload",
-    "resource": "memories",
+    "operationId": "memory.createUpload",
+    "resource": "memory",
     "action": "createUpload",
     "method": "POST",
     "path": "/v1/memories/upload",
@@ -478,10 +1220,10 @@ export const operationDocs = [
         "description": "Optional target collection for workspace-scoped uploads."
       },
       {
-        "name": "client_idempotency_key",
+        "name": "workspace_id",
         "in": "query",
         "required": false,
-        "description": "Optional client key for retrying upload-session creation."
+        "description": "Optional workspace for collectionless uploads. Omit to use the caller's personal workspace."
       }
     ],
     "requestBody": null,
@@ -490,55 +1232,84 @@ export const operationDocs = [
       "unwrapsTo": "MultipartUploadSessionResponse"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.delete",
-    "resource": "memories",
+    "operationId": "memory.delete",
+    "resource": "memory",
     "action": "delete",
     "method": "DELETE",
     "path": "/v1/memories/{id}",
     "summary": "Delete an engram",
-    "description": "Delete a specific engram with graph awareness. All chunks corresponding to the\nengram are deleted, and graph components (entities/relationships) are updated\nor deleted based on remaining chunk references from other engrams.\n\nThis method now properly handles graph components and maintains graph integrity\nfor search operations.",
+    "description": "Durably accept a specific engram for deletion.",
     "parameters": [
       {
         "name": "id",
         "in": "path",
         "required": true,
         "description": "Engram ID"
+      },
+      {
+        "name": "collection_id",
+        "in": "query",
+        "required": true,
+        "description": "Collection context for the deletion."
       }
     ],
     "requestBody": null,
     "response": {
-      "schema": "WrappedGenericBooleanResponse",
-      "unwrapsTo": "GenericBooleanResponse"
+      "schema": "WrappedMemoryDeletionResult",
+      "unwrapsTo": "MemoryDeletionResult"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "resource_path"
+    },
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.deleteMany",
-    "resource": "memories",
+    "operationId": "memory.deleteMany",
+    "resource": "memory",
     "action": "deleteMany",
     "method": "POST",
     "path": "/v1/memories/delete",
     "summary": "Delete one or more engrams",
-    "description": "Delete one or more engrams.\n\nThis endpoint efficiently handles both single and batch deletions.\nWhen multiple IDs are provided, it uses optimized batch operations.\n\nArgs:\n    ids: Either a single UUID or a list of UUIDs to delete\n\nReturns:\n    For single deletion: boolean success response\n    For batch deletion: detailed results with successful and failed deletions",
+    "description": "Durably accept one or more engrams for deletion.",
     "parameters": [],
     "requestBody": {
       "required": true,
       "schema": "DeleteMemoriesRequest"
     },
     "response": {
-      "schema": "inline",
-      "unwrapsTo": null
+      "schema": "WrappedDeleteMemoriesResult",
+      "unwrapsTo": "DeleteMemoriesResult"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "body",
+      "name": "operation_id",
+      "generated": "uuid"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "operation_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
   },
   {
-    "operationId": "memories.deleteUpload",
-    "resource": "memories",
+    "operationId": "memory.deleteUpload",
+    "resource": "memory",
     "action": "deleteUpload",
     "method": "DELETE",
     "path": "/v1/memories/upload",
@@ -549,7 +1320,7 @@ export const operationDocs = [
         "name": "upload_session_id",
         "in": "query",
         "required": true,
-        "description": "Upload session ID returned by memories.createUpload."
+        "description": "Upload session ID returned by memory.createUpload."
       }
     ],
     "requestBody": null,
@@ -558,11 +1329,41 @@ export const operationDocs = [
       "unwrapsTo": "GenericMessageResponse"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": false,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.list",
-    "resource": "memories",
+    "operationId": "memory.get",
+    "resource": "memory",
+    "action": "get",
+    "method": "GET",
+    "path": "/v1/memories/{id}",
+    "summary": "Retrieve an engram",
+    "description": "Retrieves detailed information about a specific engram by its\nID.\n\nThis endpoint returns the engram's metadata, status, and system information. It does not\nreturn the engram's content - use the `/engrams/{id}/download` endpoint for that.\n\nUsers can only retrieve engrams they own or have access to through collections.\nSuperusers can retrieve any engram.",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The ID of the engram to retrieve."
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedEngram",
+      "unwrapsTo": "Engram"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "memory.list",
+    "resource": "memory",
     "action": "list",
     "method": "GET",
     "path": "/v1/memories",
@@ -610,12 +1411,6 @@ export const operationDocs = [
         "in": "query",
         "required": false,
         "description": "JSON string for metadata filtering. Example: '{\"metadata.source\": {\"$eq\": \"playground\"}}'"
-      },
-      {
-        "name": "min_applied_wal_seq",
-        "in": "query",
-        "required": false,
-        "description": "Read-your-writes assertion: the WAL-tail overlay path waits for at least this seq to be applied before serving (or returns 503 Unavailable on timeout). REQUIRES exactly one collection_ids entry — without a collection scope the request returns 422 (the per-WAL-shard scalar applied_wal_seq is meaningless across collections). When the served shard has not been migrated to wal_compaction_enabled, the field is accepted but the served path is the legacy overlay (the assertion has no effect — the response's applied_wal_seq will be 0). Pass back the value the matching upload response surfaced."
       }
     ],
     "requestBody": null,
@@ -624,11 +1419,14 @@ export const operationDocs = [
       "unwrapsTo": null
     },
     "pagination": "cursor",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.recallWorkflow",
-    "resource": "memories",
+    "operationId": "memory.recallWorkflow",
+    "resource": "memory",
     "action": "recallWorkflow",
     "method": "POST",
     "path": "/v1/memories/workflow/recall",
@@ -644,40 +1442,46 @@ export const operationDocs = [
       "unwrapsTo": "inline"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.retrieve",
-    "resource": "memories",
-    "action": "retrieve",
+    "operationId": "memory.resolveSearchSources",
+    "resource": "memory",
+    "action": "resolveSearchSources",
     "method": "GET",
-    "path": "/v1/memories/{id}",
-    "summary": "Retrieve an engram",
-    "description": "Retrieves detailed information about a specific engram by its\nID.\n\nThis endpoint returns the engram's metadata, status, and system information. It does not\nreturn the engram's content - use the `/engrams/{id}/download` endpoint for that.\n\nUsers can only retrieve engrams they own or have access to through collections.\nSuperusers can retrieve any engram.",
+    "path": "/v1/memories/searches/{retrieval_id}/sources",
+    "summary": "Resolve sources for an audited memory search",
+    "description": "Hydrate stored evidence refs after rechecking current access.",
     "parameters": [
       {
-        "name": "id",
+        "name": "retrieval_id",
         "in": "path",
         "required": true,
-        "description": "The ID of the engram to retrieve."
+        "description": "Retrieval identifier returned by memory search."
       }
     ],
     "requestBody": null,
     "response": {
-      "schema": "WrappedEngram",
-      "unwrapsTo": "Engram"
+      "schema": "WrappedRetrievalAuditSourcesResponse",
+      "unwrapsTo": "RetrievalAuditSourcesResponse"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.search",
-    "resource": "memories",
+    "operationId": "memory.search",
+    "resource": "memory",
     "action": "search",
     "method": "POST",
     "path": "/v1/memories/search",
     "summary": "Search memories",
-    "description": "Perform a search query across your memories.\n\n**Standard mode** (collection_ids or readable-scope search): returns hierarchical MemoryRecall\nwith semantics, episodes, procedures, and sources.\n\n**Snapshot mode** (snapshot field): returns graph-search results with\n{entities, relationships} from stateless in-memory traversal.",
+    "description": "Perform a search query across your memories.\n\n**Standard mode** (collection_ids or readable-scope search): returns hierarchical MemoryRecall\nwith semantics, episodes, and procedures. Set ``include_sources``\nto include the raw source material grounding the retrieved memory.\n\n**Snapshot mode** (snapshot field): returns graph-search results with\n{entities, relationships} from stateless in-memory traversal.",
     "parameters": [],
     "requestBody": {
       "required": true,
@@ -688,11 +1492,14 @@ export const operationDocs = [
       "unwrapsTo": "inline"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.signUploadPart",
-    "resource": "memories",
+    "operationId": "memory.signUploadPart",
+    "resource": "memory",
     "action": "signUploadPart",
     "method": "POST",
     "path": "/v1/memories/upload/{upload_session_id}/parts/{part_number}",
@@ -724,11 +1531,83 @@ export const operationDocs = [
       "unwrapsTo": "MultipartUploadPartResponse"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
-    "operationId": "memories.update",
-    "resource": "memories",
+    "operationId": "memory.store",
+    "resource": "memory",
+    "action": "store",
+    "method": "POST",
+    "path": "/v1/memories",
+    "summary": "Store a memory",
+    "description": "Store a conversation or document through one durable product\nsurface. Nebula SDKs generate the stable memory identity.",
+    "parameters": [],
+    "requestBody": {
+      "required": true,
+      "schema": "StoreMemoryRequest"
+    },
+    "response": {
+      "schema": "WrappedMemoryStoreResult",
+      "unwrapsTo": "MemoryStoreResult"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "body",
+      "name": "memory_id",
+      "generated": "uuid"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "memory_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
+  },
+  {
+    "operationId": "memory.storeMany",
+    "resource": "memory",
+    "action": "storeMany",
+    "method": "POST",
+    "path": "/v1/memories/batch",
+    "summary": "Store a bounded memory batch",
+    "description": "Store up to 40 independent document or conversation memories in one request. Each memory has its own stable identity, processing state, and replay outcome.",
+    "parameters": [],
+    "requestBody": {
+      "required": true,
+      "schema": "StoreMemoriesRequest"
+    },
+    "response": {
+      "schema": "WrappedStoreMemoriesResult",
+      "unwrapsTo": "StoreMemoriesResult"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "resource_set"
+    },
+    "generatedBodyFields": [
+      {
+        "path": [
+          "memories",
+          "*",
+          "memory_id"
+        ],
+        "kind": "uuid"
+      }
+    ]
+  },
+  {
+    "operationId": "memory.update",
+    "resource": "memory",
     "action": "update",
     "method": "PATCH",
     "path": "/v1/memories/{id}",
@@ -744,7 +1623,7 @@ export const operationDocs = [
       {
         "name": "collection_id",
         "in": "query",
-        "required": false,
+        "required": true,
         "description": "Collection context for copy-on-write. If provided and engram is shared, creates a copy before modification."
       }
     ],
@@ -757,7 +1636,10 @@ export const operationDocs = [
       "unwrapsTo": "Engram"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "snapshots.export",
@@ -777,7 +1659,10 @@ export const operationDocs = [
       "unwrapsTo": "inline"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "snapshots.import",
@@ -797,7 +1682,40 @@ export const operationDocs = [
       "unwrapsTo": "SnapshotImportResult"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.createGroup",
+    "resource": "workspaces",
+    "action": "createGroup",
+    "method": "POST",
+    "path": "/v1/workspaces/{workspace_id}/groups",
+    "summary": "Create workspace group",
+    "description": "Create a group under an existing team workspace group.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "schema": "GroupCreateRequest"
+    },
+    "response": {
+      "schema": "WrappedGroupResult",
+      "unwrapsTo": "GroupResult"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "workspaces.createStorageTarget",
@@ -824,7 +1742,100 @@ export const operationDocs = [
       "unwrapsTo": "StorageTargetResponse"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.delete",
+    "resource": "workspaces",
+    "action": "delete",
+    "method": "DELETE",
+    "path": "/v1/workspaces/{workspace_id}",
+    "summary": "Delete Workspace",
+    "description": "Delete a team workspace. Owner only.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedWorkspaceMutationResult",
+      "unwrapsTo": "WorkspaceMutationResult"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "resource_path"
+    },
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.deleteGroup",
+    "resource": "workspaces",
+    "action": "deleteGroup",
+    "method": "DELETE",
+    "path": "/v1/workspaces/{workspace_id}/groups/{group_id}",
+    "summary": "Delete workspace group",
+    "description": "Delete an empty non-root group. Owner/admin only.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "group_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedGenericMessageResponse",
+      "unwrapsTo": "GenericMessageResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.disableManagedEncryption",
+    "resource": "workspaces",
+    "action": "disableManagedEncryption",
+    "method": "POST",
+    "path": "/v1/workspaces/{workspace_id}/encryption/disable",
+    "summary": "Disable workspace managed encryption for new writes",
+    "description": "Stop encrypting new writes under the workspace key. The key stays\nenabled so existing objects remain readable; scheduling key deletion\nis a separate, gated operation.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedWorkspaceEncryptionResponse",
+      "unwrapsTo": "WorkspaceEncryptionResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "workspaces.disableStorageTarget",
@@ -854,7 +1865,103 @@ export const operationDocs = [
       "unwrapsTo": "StorageTargetResponse"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.enableManagedEncryption",
+    "resource": "workspaces",
+    "action": "enableManagedEncryption",
+    "method": "POST",
+    "path": "/v1/workspaces/{workspace_id}/encryption/enable",
+    "summary": "Enable workspace managed encryption",
+    "description": "Provision a dedicated Nebula-managed KMS key for the workspace and\nencrypt new graph-plane object writes under it. Forward-only:\nexisting objects are re-encrypted lazily as data is rewritten, not\nimmediately.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedWorkspaceEncryptionResponse",
+      "unwrapsTo": "WorkspaceEncryptionResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.getManagedEncryption",
+    "resource": "workspaces",
+    "action": "getManagedEncryption",
+    "method": "GET",
+    "path": "/v1/workspaces/{workspace_id}/encryption",
+    "summary": "Get workspace managed encryption status",
+    "description": "Current managed-encryption status for the workspace.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedWorkspaceEncryptionResponse",
+      "unwrapsTo": "WorkspaceEncryptionResponse"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.listGroups",
+    "resource": "workspaces",
+    "action": "listGroups",
+    "method": "GET",
+    "path": "/v1/workspaces/{workspace_id}/groups",
+    "summary": "List workspace groups",
+    "description": "List groups for a team workspace.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "description": "Opaque pagination cursor. Pass the next_cursor from a previous response to fetch the next page."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "PaginatedGroupResponse",
+      "unwrapsTo": null
+    },
+    "pagination": "cursor",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "workspaces.listStorageTargets",
@@ -878,7 +1985,118 @@ export const operationDocs = [
       "unwrapsTo": "inline"
     },
     "pagination": "none",
-    "idempotent": true
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.removeMember",
+    "resource": "workspaces",
+    "action": "removeMember",
+    "method": "DELETE",
+    "path": "/v1/workspaces/{workspace_id}/members/{user_id}",
+    "summary": "Remove Workspace Member",
+    "description": "Remove a member from a workspace. Owner/admin only.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "user_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": null,
+    "response": {
+      "schema": "WrappedWorkspaceMutationResult",
+      "unwrapsTo": "WorkspaceMutationResult"
+    },
+    "pagination": "none",
+    "retryable": true,
+    "httpSemanticallyIdempotent": true,
+    "mutationReplayIdentity": {
+      "source": "intrinsic",
+      "name": "resource_path"
+    },
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.updateGroup",
+    "resource": "workspaces",
+    "action": "updateGroup",
+    "method": "PATCH",
+    "path": "/v1/workspaces/{workspace_id}/groups/{group_id}",
+    "summary": "Rename workspace group",
+    "description": "Rename a non-root group. Owner/admin only.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "group_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "schema": "GroupUpdateRequest"
+    },
+    "response": {
+      "schema": "WrappedGroupResult",
+      "unwrapsTo": "GroupResult"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
+  },
+  {
+    "operationId": "workspaces.updateGroupMembers",
+    "resource": "workspaces",
+    "action": "updateGroupMembers",
+    "method": "PATCH",
+    "path": "/v1/workspaces/{workspace_id}/groups/{group_id}/members",
+    "summary": "Update workspace group membership",
+    "description": "Atomically add and remove explicit local-group members.",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "group_id",
+        "in": "path",
+        "required": true,
+        "description": ""
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "schema": "GroupMembershipDeltaRequest"
+    },
+    "response": {
+      "schema": "WrappedGenericMessageResponse",
+      "unwrapsTo": "GenericMessageResponse"
+    },
+    "pagination": "none",
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   },
   {
     "operationId": "workspaces.validateStorageTarget",
@@ -908,6 +2126,9 @@ export const operationDocs = [
       "unwrapsTo": "StorageTargetResponse"
     },
     "pagination": "none",
-    "idempotent": false
+    "retryable": false,
+    "httpSemanticallyIdempotent": false,
+    "mutationReplayIdentity": null,
+    "generatedBodyFields": []
   }
 ] satisfies OperationDoc[];
